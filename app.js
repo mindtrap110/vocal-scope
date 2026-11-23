@@ -6,8 +6,8 @@ const KOREAN = ['도','도♯','레','레♯','미','파','파♯','솔','솔♯
 const ANALYZE_INTERVAL = 42;
 const HISTORY_MS = 12000;
 const TARGET_TOLERANCE_CENTS = 15;
-const APP_VERSION = '3.9.3';
-const BUILD_ID = '2026-11-13-aprime-date';
+const APP_VERSION = '3.9.4';
+const BUILD_ID = '2026-11-23-aprime-volume';
 const WORKER_TIMEOUT_MS = 1500;
 
 const state = {

@@ -1,4 +1,4 @@
-importScripts('./pitch-core.js?v=3.9.3');
+importScripts('./pitch-core.js?v=3.9.4');
 
 self.onmessage = (event) => {
   const { type, samples, sampleRate, options } = event.data || {};

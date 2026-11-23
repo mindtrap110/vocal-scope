@@ -147,7 +147,7 @@
     playingUntil = continuous ? Infinity : performance.now() + durationMs;
   }
 
-  async function prepareTrainingRecording(midi, { samples, sampleRate }) {
+  async function prepareTrainingRecording(midi, { samples, sampleRate }, { voiceGain = 1 } = {}) {
     if (!samples.some(sample => Number.isFinite(sample) && Math.round(sample * (sample < 0 ? 32768 : 32767)) !== 0)) {
       throw new Error('재생할 녹음에 소리가 들어 있지 않습니다.');
     }
@@ -164,10 +164,17 @@
       const voiceStart = sampleRate + Math.round(sampleRate * 0.5);
       const combined = new Float32Array(voiceStart + samples.length);
       combined.set(tone.getChannelData(0));
-      combined.set(samples, voiceStart);
+      // Amplify only the listening copy. A single gain preserves the shape;
+      // limit that gain to leave peak headroom without adding compression.
+      const requestedGain = Number.isFinite(voiceGain) ? Math.max(1, Math.min(8, voiceGain)) : 1;
+      let peak = 0;
+      for (const sample of samples) if (Number.isFinite(sample)) peak = Math.max(peak, Math.abs(sample));
+      const appliedVoiceGain = Math.max(1, Math.min(requestedGain, 0.95 / peak));
+      for (let i = 0; i < samples.length; i++) combined[voiceStart + i] = samples[i] * appliedVoiceGain;
       return {
         blob: new Blob([window.VocalAPrime.encodeWav({ samples: combined, sampleRate })], { type: 'audio/wav' }),
-        durationMs: combined.length / sampleRate * 1000
+        durationMs: combined.length / sampleRate * 1000,
+        appliedVoiceGain
       };
     } finally { clearTimeout(timeout); }
   }

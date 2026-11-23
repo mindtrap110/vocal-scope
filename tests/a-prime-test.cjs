@@ -76,6 +76,7 @@ function readZipEntries(arrayBuffer){
   assert.equal(f.audioEvents.filter(event=>event.type==='worklet').length,0);
   const legacy=f.records()[0],legacyProgress=f.w.localStorage.getItem(DAY_KEY);
   f.change('judgementProtocol','a-prime');
+  f.change('aPrimeReplayGain','1');
   await startInitial(f,150);
   assert.equal(day(f).step,'aPrimeListenReady');
   assert.equal(f.w.localStorage.getItem(DAY_KEY),legacyProgress);

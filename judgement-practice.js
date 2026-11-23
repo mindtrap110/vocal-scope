@@ -3,6 +3,8 @@
   const KEY = 'vocalScopeIntegratedRecordingV3a';
   const APRIME_KEY = 'vocalScopeIntegratedRecordingAPrime';
   const APRIME_DATE_PREFIX = APRIME_KEY + ':';
+  const APRIME_GAIN_KEY = 'vocalScopeAPrimeReplayGainV1';
+  const APRIME_GAINS = [1, 2, 4, 8];
   const PROTOCOL_KEY = 'vocalScopeJudgementProtocol';
   const MODE_KEY = 'vocalScopeTrainingModeV1';
   const LEVEL_KEY = 'vocalScopeLevelSettingsV1';
@@ -15,6 +17,7 @@
   const T = () => window.VocalScopeReferenceTone;
   let day = null, protocol = 'v3a';
   let aPrimeDate = null;
+  let aPrimeReplayGain = 4;
   let enabled = false, normalTarget = null;
   let correctionRules = { threshold: 100, maximum: 3 };
   let levelSettings = { targetDb: null, toleranceDb: 4 }, liveLevelDb = null;
@@ -249,14 +252,22 @@
   function prepareAPrimeMedia(rec) {
     const clip=clips.get(rec?.id);
     if(!clip)return null;
-    if(runtime.prepared?.id===rec.id)return runtime.prepared;
-    const prepared={id:rec.id,media:null,error:null};
+    if(runtime.prepared?.id===rec.id&&runtime.prepared.gain===aPrimeReplayGain)return runtime.prepared;
+    const prepared={id:rec.id,gain:aPrimeReplayGain,media:null,error:null};
     runtime.prepared=prepared;
-    T().prepareTrainingRecording(rec.training.targetMidi,clip).then(
+    T().prepareTrainingRecording(rec.training.targetMidi,clip,{voiceGain:aPrimeReplayGain}).then(
       media=>{prepared.media=media;},
       e=>{prepared.error=e instanceof Error&&e.name!=='TypeError'?e.message:'재생용 녹음을 준비하지 못했습니다.';}
     ).then(()=>{if(runtime.prepared===prepared)render();});
     return prepared;
+  }
+  function changeAPrimeReplayGain() {
+    const input=$('aPrimeReplayGain'),gain=Number(input.value);
+    if(audioBusy()||!APRIME_GAINS.includes(gain)){input.value=String(aPrimeReplayGain);return;}
+    aPrimeReplayGain=gain;
+    try{localStorage.setItem(APRIME_GAIN_KEY,String(gain));}
+    catch(_){error('재생 크기는 이번에만 적용됩니다. 설정을 저장하지 못했습니다.');}
+    render();
   }
   function interruptedAPrimeReplay(request) {
     if(request.postReveal)return error('다시 듣기가 중단되었습니다.');
@@ -336,6 +347,8 @@
     const result=['aPrimeResult','retryResult'].includes(step);
     const panel=mode&&(result||['aPrimeListenReady','aPrimePlaybackJudgement'].includes(step));
     show('aPrimeJudgements',panel);
+    $('aPrimeReplayGain').value=String(aPrimeReplayGain);
+    $('aPrimeReplayGain').disabled=audioBusy();
     show('aPrimePlaybackFields',panel&&(result||step==='aPrimePlaybackJudgement'));
     let prepared=null;
     if(panel){
@@ -529,6 +542,10 @@
     persist();
   }
   function init(){
+    try{
+      const gain=Number(localStorage.getItem(APRIME_GAIN_KEY));
+      if(APRIME_GAINS.includes(gain))aPrimeReplayGain=gain;
+    }catch(_){}
     try{const saved=JSON.parse(localStorage.getItem(RULE_KEY)||'null');if(saved&&Number.isFinite(saved.threshold)&&saved.threshold>=0&&Number.isInteger(saved.maximum)&&saved.maximum>=0)correctionRules=saved;}catch(_){}
     $('judgementCorrectionThreshold').value=String(correctionRules.threshold);$('judgementCorrectionMaximum').value=String(correctionRules.maximum);
     ['judgementCorrectionThreshold','judgementCorrectionMaximum'].forEach(id=>$(id).addEventListener('change',saveCorrectionRules));
@@ -544,6 +561,7 @@
     $('trainingEnabledToggle').addEventListener('change',e=>setEnabled(e.target.checked));
     $('judgementDate').addEventListener('change',changeDate);
     $('judgementProtocol').addEventListener('change',changeProtocol);
+    $('aPrimeReplayGain').addEventListener('change',changeAPrimeReplayGain);
     for(const prefix of ['aPrimeLive','aPrimePlayback'])for(const field of ['Direction','Size','Confidence'])$(prefix+field).addEventListener('change',render);
     $('aPrimeReplayBtn').addEventListener('click',()=>listenAPrime(['aPrimeResult','retryResult'].includes(day?.step)));
     $('aPrimeCorrectionBtn').addEventListener('click',()=>{if(aPrime()&&enabled&&!runtime.replay&&!runtime.preparing&&day?.step==='aPrimeResult'&&needsCorrection())startCorrection();});
