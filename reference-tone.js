@@ -394,6 +394,7 @@
   }
 
   window.VocalScopeReferenceTone = {
+    prepareTrainingAudio: ensureAudioContext,
     play: playMidi,
     stop: stopActiveTone,
     startContinuous,

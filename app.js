@@ -6,8 +6,8 @@ const KOREAN = ['도','도♯','레','레♯','미','파','파♯','솔','솔♯
 const ANALYZE_INTERVAL = 42;
 const HISTORY_MS = 12000;
 const TARGET_TOLERANCE_CENTS = 15;
-const APP_VERSION = '3.10.0';
-const BUILD_ID = '2026-12-29-v3e';
+const APP_VERSION = '3.10.1';
+const BUILD_ID = '2026-12-30-v3e';
 const WORKER_TIMEOUT_MS = 1500;
 
 const state = {
@@ -426,7 +426,7 @@ async function releaseWakeLock() {
   state.wakeLock = null;
 }
 
-async function startMeasurement() {
+async function startMeasurement(preparedStream) {
   if (state.measuring) { stopMeasurement('user'); return; }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     showError('이 기능은 HTTPS로 열린 Safari 또는 홈 화면 웹 앱에서만 마이크를 사용할 수 있습니다.');
@@ -436,7 +436,12 @@ async function startMeasurement() {
   setStatus('마이크 연결 중','idle');
   try {
     cleanupAudio(false);
-    state.stream = await getMicStream();
+    state.stream = preparedStream || await getMicStream();
+    if (preparedStream) {
+      const track = preparedStream.getAudioTracks()[0];
+      if (!track || track.readyState === 'ended') throw new Error('마이크 연결이 끊어졌습니다.');
+      track.enabled = true;
+    }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     state.audioContext = new AudioCtx({latencyHint:'interactive'});
     if (state.audioContext.state === 'suspended') await withTimeout(state.audioContext.resume(),3000,'오디오 엔진 시작');
@@ -631,7 +636,7 @@ async function init(){
 document.addEventListener('DOMContentLoaded',init);
 
 window.VocalScope={
-  APP_VERSION,BUILD_ID,state,noteFromMidi,midiToFrequency,setTarget,startMeasurement,stopMeasurement,playReferenceTone,showError,requestWakeLock,recoverForeground,
+  APP_VERSION,BUILD_ID,state,noteFromMidi,midiToFrequency,setTarget,getMicStream,startMeasurement,stopMeasurement,playReferenceTone,showError,requestWakeLock,recoverForeground,
   getCurrentStream:()=>state.stream,
   clearDisplayedPitch:()=>{state.history=[];state.frozenHistory=[];resetPitchTracking();state.errorWindow=[];state.errorOnset=null;state.errorLastPitch=null;clearPitchUI();drawGraph();},
   getDiagnostics:()=>({version:APP_VERSION,build:BUILD_ID,measuring:state.measuring,targetMidi:state.targetMidi,noiseFloor:state.noiseFloor,gateDb:state.gateDb,workerBusy:state.workerBusy,workerRestarts:state.workerRestarts,rejectedPitchJumps:state.rejectedPitchJumps,audioContextState:state.audioContext?.state||'none',trackState:state.stream?.getAudioTracks?.()[0]?.readyState||'none',fallbackConstraints:state.usedFallbackConstraints,lastError:state.lastError})

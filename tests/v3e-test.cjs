@@ -24,6 +24,7 @@ async function reload(){
 }
 async function checkTone(){
   await f.flush();
+  if(f.w.qaMicDelay)await f.advance(f.w.qaMicDelay);
   const start=f.w.performance.now();
   const events=f.audioEvents;
   const tones=events.filter(e=>e.type==='toneStart').slice(-12);
@@ -34,12 +35,15 @@ async function checkTone(){
     assert.equal(t.hz,440*2**((midi-69)/12)*(i+1));
     assert.ok(Math.abs(stops[i].when-t.when-2)<1e-8);
   });
-  const n=events.filter(e=>e.type==='mic').length;
+  const track=events.findLast(e=>e.type==='mic').track;
+  const n=events.filter(e=>e.type==='inputConnect').length;
   await f.advance(1999);
-  assert.equal(events.filter(e=>e.type==='mic').length,n);
+  assert.equal(track.enabled,false);
+  assert.equal(events.filter(e=>e.type==='inputConnect').length,n);
   assert.equal(f.w.VocalScope.state.measuring,false);
   await f.advance(1);
-  assert.equal(events.findLast(e=>e.type==='mic').at,start+2000);
+  assert.equal(track.enabled,true);
+  assert.equal(events.findLast(e=>e.type==='inputConnect').at,start+2000);
   assert.equal(f.w.VocalScope.state.measuring,true);
 }
 async function run(fail){
@@ -48,7 +52,9 @@ async function run(fail){
   f.training(true);f.change('judgementProtocol','v3e');f.change('judgementDate',date);
   $('judgementTargets').value='A2 D#3 F3 D#3 G3 D3 B2 C3 C#3 C3 A2 A#2';
   for(let i=0;i<12;i++){
+    f.w.qaMicDelay=310;
     click();await checkTone();
+    f.w.qaMicDelay=0;
     assert.equal(day().step,'capturing');
     assert.equal($('v3eCondition').textContent,'');
     await f.advance(500);
@@ -113,16 +119,18 @@ async function run(fail){
     const n=files.length;$(id).click();await wait(()=>files.length>n);
   }
   const [header,...rows]=(await read(files[0])).toString().trim().split(/\r?\n/).map(s=>s.split(','));
-  assert.equal(header.length,27);assert.equal(rows.length,12);
+  assert.equal(header.length,28);assert.equal(rows.length,12);
   assert.equal(rows.filter(r=>r[3]==='playback').length,6);
   for(const [i,r] of rows.entries()){
-    assert.equal(r.length,27);
-    const times=r.slice(4,11).map(Date.parse);
+    assert.equal(r.length,28);
+    assert.equal(header[4],'first_reference_ended_at_iso');
+    const times=r.slice(4,12).map(Date.parse);
+    assert.ok(Math.abs((times[1]-times[0])-(times[7]-times[6]))<=100);
     assert.ok(times.every((t,k)=>Number.isFinite(t)&&(!k||t>=times[k-1])));
-    assert.equal(r[19],r[3]==='playback'?'high':'');
-    assert.equal(r[12]==='',fail&&i===0);
-    assert.equal(r[13],fail&&!i?'failed':'ok');
-    assert.deepEqual(r.slice(21,23),fail&&!i?['2','2']:['1','1']);
+    assert.equal(r[20],r[3]==='playback'?'high':'');
+    assert.equal(r[13]==='',fail&&i===0);
+    assert.equal(r[14],fail&&!i?'failed':'ok');
+    assert.deepEqual(r.slice(22,24),fail&&!i?['2','2']:['1','1']);
   }
   const zip=await read(files[1]);assert.equal(zip.readUInt16LE(zip.length-12),fail?23:24);
   const json=JSON.parse(await read(files[2]));

@@ -54,7 +54,7 @@ async function fixture(seed={},options={}){
       w.clearTimeout(osc.endTimer);
       osc.endTimer=w.setTimeout(()=>osc.onended?.(),Math.round(1000*(when-this.currentTime))||0);
     };return osc;}
-    createMediaStreamSource(){const input=new Node();input.connect=destination=>audioEvents.push({type:'inputConnect',analyser:typeof destination.getFloatTimeDomainData==='function'});return input;}
+    createMediaStreamSource(){const input=new Node();input.connect=destination=>audioEvents.push({type:'inputConnect',at:now,analyser:typeof destination.getFloatTimeDomainData==='function'});return input;}
     createAnalyser(){const context=this;return{fftSize:4096,getFloatTimeDomainData(samples){
       const end=Math.round(context.currentTime*context.sampleRate);
       const hz=440*2**(((w.VocalScope?.state.targetMidi??45)+(w.qaOffset||0)/100-69)/12);
@@ -97,8 +97,9 @@ async function fixture(seed={},options={}){
     removeAttribute(name){delete this[name];}
   };
   w.navigator.mediaDevices={getUserMedia:async constraints=>{
-    audioEvents.push({type:'mic',at:now,constraints});
+    if(w.qaMicDelay)await new Promise(resolve=>w.setTimeout(resolve,w.qaMicDelay));
     const track={readyState:'live',getSettings:()=>options.micSettings||{echoCancellation:false,noiseSuppression:false,autoGainControl:false},stop(){}};
+    audioEvents.push({type:'mic',at:now,constraints,track});
     return {getAudioTracks:()=>[track],getTracks:()=>[track]};
   }};
   w.qaOffset=80;w.qaDb=-30;

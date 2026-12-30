@@ -51,12 +51,12 @@ window.VocalV3e = (() => {
   window.addEventListener('vs:history-session-deleted',e=>{
     if(e.detail?.id)transaction('readwrite',s=>s.delete(e.detail.id)).catch(console.error);
   });
-  const header='session_date,trial,target_note,condition,first_started_at_iso,first_ended_at_iso,realtime_confirmed_at_iso,review_ended_at_iso,review_confirmed_at_iso,second_reference_ended_at_iso,second_started_at_iso,first_error_cents,second_error_cents,second_status,first_level_dbfs,second_level_dbfs,realtime_direction,realtime_size,realtime_confidence,playback_direction,playback_confidence,first_takes,second_takes,echo_cancellation,noise_suppression,auto_gain_control,mic_fallback';
+  const header='session_date,trial,target_note,condition,first_reference_ended_at_iso,first_started_at_iso,first_ended_at_iso,realtime_confirmed_at_iso,review_ended_at_iso,review_confirmed_at_iso,second_reference_ended_at_iso,second_started_at_iso,first_error_cents,second_error_cents,second_status,first_level_dbfs,second_level_dbfs,realtime_direction,realtime_size,realtime_confidence,playback_direction,playback_confidence,first_takes,second_takes,echo_cancellation,noise_suppression,auto_gain_control,mic_fallback';
   const iso=ms=>new Date(ms).toISOString();
   function csv(day){
     const lines=day.results.map((r,i)=>{
       const m=r.mic||{},j=r.live,p=r.playback;
-      return [day.dayId,i+1,day.rounds[i].targetNote,day.order[i],iso(r.start),iso(r.end),
+      return [day.dayId,i+1,day.rounds[i].targetNote,day.order[i],Number.isFinite(r.firstToneEnd)?iso(r.firstToneEnd):null,iso(r.start),iso(r.end),
         iso(r.confirmed),iso(r.reviewEnd),iso(r.reviewConfirmed),iso(r.toneEnd),iso(r.secondStart),
         r.firstError,r.secondError,r.secondId?'ok':'failed',r.firstLevel,r.secondLevel,
         j.direction,j.size,j.confidence,p?.direction,p?.confidence,r.firstTakes,r.secondTakes,

@@ -130,16 +130,29 @@
       eStep('reviewAnswer');
     }catch(e){if(token===runtime.token){eStep('reviewReady');error(e.message);}}
   }
+  let pendingMic=null;
+  function releaseMic(){
+    pendingMic?.getTracks().forEach(track=>track.stop());
+    pendingMic=null;
+  }
   async function startETake(stage){
     const token=++runtime.token, second=stage==='second';
     eStep(second?'secondTone':'referencePlaying');
     try{
+      // Keep permission and device setup outside both end-to-start intervals.
+      await T().prepareTrainingAudio();
+      if(token!==runtime.token)return;
+      const mic=await V().getMicStream();
+      if(token!==runtime.token){mic.getTracks().forEach(track=>track.stop());return;}
+      pendingMic=mic;
+      mic.getAudioTracks().forEach(track=>{track.enabled=false;});
       await T().playTraining(round().targetMidi,V3E_TONE_MS,()=>{
         if(token!==runtime.token)return;
-        if(second)day.row.toneEnd=Date.now();
-        capture(stage);
+        day.row[second?'toneEnd':'firstToneEnd']=Date.now();
+        pendingMic=null;
+        capture(stage,mic);
       });
-    }catch(e){if(token===runtime.token){eStep(second?'secondReady':'referenceReady');error(e.message);}}
+    }catch(e){if(token===runtime.token){releaseMic();eStep(second?'secondReady':'referenceReady');error(e.message);}}
   }
   function handleE(){
     if(savingTake)return;
@@ -359,7 +372,7 @@
       runtime.timer=setTimeout(()=>{ T().stop(); clearTimer(); day.step='initialReady'; persist(); render(); },2000);
     } catch(e) {if(token!==runtime.token)return;day.step='referenceReady'; render(); error(e.message);}
   }
-  async function capture(stage) {
+  async function capture(stage,preparedStream) {
     clearTimer(); T().stop(); error(); clearAnswer();
     disposeTake();
     const recordVoice=v3e()||aPrime()&&stage==='initial';
@@ -373,7 +386,7 @@
     try {
       if(stage==='correction') await T().startTrainingContinuous(round().targetMidi,{allowPitch:true});
       if(token!==runtime.token){T().stop();return;}
-      await V().startMeasurement();
+      await V().startMeasurement(preparedStream);
       if(token!==runtime.token){if(V().state.measuring)V().stopMeasurement('training-interrupted');return;}
       if(!V().state.measuring)throw new Error('마이크를 시작하지 못했습니다.');
       runtime.startedAt=performance.now();
@@ -635,7 +648,7 @@
   function interrupt(){
     if(!enabled)return;
     const replay=runtime.replay;runtime.replay=null;
-    runtime.token++;clearTimer();T().stop();
+    runtime.token++;releaseMic();clearTimer();T().stop();
     if(replay){if(replay.started)interruptedAPrimeReplay(replay);render();}
     if(V()?.state.measuring&&runtime.context){V().stopMeasurement('training-interrupted');return;}
     if(v3e()&&day?.step==='reviewPlaying')eStep('reviewReady');
