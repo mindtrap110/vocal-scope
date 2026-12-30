@@ -26,7 +26,7 @@
   }
 
   function publicRecords(records) {
-    return Array.isArray(records) ? records.filter(record => !window.VocalAPrime.isBlind(record)) : [];
+    return Array.isArray(records) ? records.filter(record => !window.VocalAPrime.isBlind(record) && !window.VocalV3e.locked(record)) : [];
   }
 
   function noteName(midi) {

@@ -103,6 +103,7 @@
     activeReplay = null;
     clearTimeout(replay.timer);
     const { audio, url } = replay;
+    audio.ontimeupdate = null;
     audio.onended = audio.onerror = audio.onpause = null;
     audio.pause();
     audio.removeAttribute('src');
@@ -135,7 +136,7 @@
     return { nodes, master };
   }
 
-  async function trainingTone(midi, durationMs, { allowPitch = false } = {}) {
+  async function trainingTone(midi, durationMs, { allowPitch = false, onEnd } = {}) {
     if (!Number.isFinite(midi)) throw new Error('목표음을 확인해 주세요.');
     stopActiveTone();
     const token = toneToken;
@@ -143,11 +144,20 @@
     if (token !== toneToken) return;
     const { nodes, master } = scheduleTrainingTone(ctx, midi, durationMs, ctx.currentTime);
     activeNodes = nodes; trainingMaster = master;
+    // All harmonics share one stop time. Wait for the audio clock, not a wall timer.
+    if (onEnd) nodes[1].onended = () => {
+      if (token !== toneToken || activeNodes !== nodes) return;
+      nodes.forEach(node => node.disconnect());
+      activeNodes = [];
+      trainingMaster = null;
+      playingUntil = 0;
+      onEnd();
+    };
     continuous = !Number.isFinite(durationMs); allowPitchDuringTone = allowPitch;
     playingUntil = continuous ? Infinity : performance.now() + durationMs;
   }
 
-  async function prepareTrainingRecording(midi, { samples, sampleRate }, { voiceGain = 1 } = {}) {
+  async function prepareTrainingRecording(midi, { samples, sampleRate }, { voiceGain = 1, silentVoice = false } = {}) {
     if (!samples.some(sample => Number.isFinite(sample) && Math.round(sample * (sample < 0 ? 32768 : 32767)) !== 0)) {
       throw new Error('재생할 녹음에 소리가 들어 있지 않습니다.');
     }
@@ -170,7 +180,7 @@
       let peak = 0;
       for (const sample of samples) if (Number.isFinite(sample)) peak = Math.max(peak, Math.abs(sample));
       const appliedVoiceGain = Math.max(1, Math.min(requestedGain, 0.95 / peak));
-      for (let i = 0; i < samples.length; i++) combined[voiceStart + i] = samples[i] * appliedVoiceGain;
+      if (!silentVoice) for (let i = 0; i < samples.length; i++) combined[voiceStart + i] = samples[i] * appliedVoiceGain;
       return {
         blob: new Blob([window.VocalAPrime.encodeWav({ samples: combined, sampleRate })], { type: 'audio/wav' }),
         durationMs: combined.length / sampleRate * 1000,
@@ -179,7 +189,7 @@
     } finally { clearTimeout(timeout); }
   }
 
-  async function playTrainingWithRecording({ blob, durationMs }) {
+  async function playTrainingWithRecording({ blob, durationMs }, { offset = 0, progress } = {}) {
     stopActiveTone();
     const audio = new Audio();
     const url = URL.createObjectURL(blob);
@@ -193,6 +203,8 @@
     audio.onpause = () => finish(audio.ended);
     try {
       audio.src = url;
+      if (offset > 0) audio.currentTime = offset;
+      if (progress) audio.ontimeupdate = () => progress(audio.currentTime);
       replay.timer = setTimeout(() => finish(false), 5000);
       // Prepare the WAV before the tap so play() runs during the user's gesture.
       await Promise.race([audio.play(), ended.then(() => { throw new Error('재생 시작 중단'); })]);
@@ -385,7 +397,7 @@
     play: playMidi,
     stop: stopActiveTone,
     startContinuous,
-    playTraining: (midi, ms = 2000) => trainingTone(midi, ms),
+    playTraining: (midi, ms = 2000, onEnd) => trainingTone(midi, ms, { onEnd }),
     prepareTrainingRecording,
     playTrainingWithRecording,
     startTrainingContinuous: (midi, options = {}) => trainingTone(midi, Infinity, options),

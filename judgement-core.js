@@ -6,7 +6,7 @@
   'use strict';
   const WINDOW = { startMs: 500, endMs: 2500, gapMs: 360, toleranceCents: 25 };
   const BLOCK_LABELS = { beat: '맥놀이', screen: '화면' };
-  const STAGE_LABELS = { initial: '②', correction: '교정', retry: '재시도', discarded: '다시 부르기 전 실패' };
+  const STAGE_LABELS = { initial: '②', second: '2차', correction: '교정', retry: '재시도', discarded: '다시 부르기 전 실패' };
 
   function median(values) {
     const a = values.filter(Number.isFinite).sort((x, y) => x - y);

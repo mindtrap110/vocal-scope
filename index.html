@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-title" content="보컬 스코프" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icon-180.png" />
-  <link rel="stylesheet" href="./styles.css?v=3.9.4" />
-  <link rel="stylesheet" href="./history.css?v=3.9.4" />
+  <link rel="stylesheet" href="./styles.css?v=3.10.0" />
+  <link rel="stylesheet" href="./history.css?v=3.10.0" />
   <title>보컬 스코프</title>
 </head>
 <body>
@@ -45,7 +45,7 @@
       </div>
       <p id="judgementModeHelp" class="judgement-note">훈련을 켜면 같은 녹음 버튼에 기준음·판단 입력·교정·재시도가 적용됩니다.</p>
       <div id="judgementOrderControls" class="hidden">
-        <label class="judgement-wide-field">훈련 모드<select id="judgementProtocol"><option value="v3a">기존 판단 훈련</option><option value="a-prime">A′ · 녹음 듣고 비교</option></select></label>
+        <label class="judgement-wide-field">훈련 모드<select id="judgementProtocol"><option value="v3a">기존 판단 훈련</option><option value="a-prime">A′ · 녹음 듣고 비교</option><option value="v3e">v3e · 두 번 부르기</option></select></label>
         <label id="judgementDateField" class="judgement-wide-field judgement-date-field hidden">연습 날짜<input id="judgementDate" type="date" form="judgementSetup" required /></label>
         <p id="judgementBlockOrder" class="judgement-note"></p>
         <p id="judgementOrderHelp" class="judgement-note hidden">화면 교정 · 입력한 목표음 순서대로 진행합니다.</p>
@@ -114,6 +114,16 @@
             <button id="aPrimeCorrectionBtn" class="secondary-btn hidden" type="button">화면 교정</button>
           </div>
         </div>
+        <div id="v3ePanel" class="a-prime-panel hidden">
+          <strong id="v3eCondition"></strong>
+          <fieldset id="v3eReviewFields" class="hidden">
+            <legend>재생 판단</legend>
+            <div class="judgement-fields">
+              <label>방향<select id="v3eDirection"><option value="">선택</option><option value="high">높다</option><option value="low">낮다</option></select></label>
+              <label>확신도<select id="v3eConfidence"><option value="">선택</option><option>1</option><option>2</option><option>3</option></select></label>
+            </div>
+          </fieldset>
+        </div>
         <div id="judgementResult" class="judgement-result hidden" aria-live="polite"></div>
       </div>
       <p id="judgementActionError" class="judgement-error hidden" role="alert"></p>
@@ -130,6 +140,10 @@
       <div id="trainingExportControls" class="judgement-fields recording-export hidden">
         <label>내보낼 연습 날짜<input id="trainingExportDate" type="date" /></label>
         <button id="trainingExportBtn" class="secondary-btn" type="button">하루 JSON 내보내기</button>
+      </div>
+      <div id="v3eExports" class="a-prime-actions hidden">
+        <button id="v3eCsvBtn" type="button" class="secondary-btn">v3e CSV 내보내기</button>
+        <button id="v3eWavBtn" type="button" class="secondary-btn">v3e WAV 묶음 내보내기</button>
       </div>
       <div id="aPrimeExports" class="a-prime-panel hidden">
         <div class="a-prime-actions">
@@ -451,17 +465,18 @@
     </form>
   </dialog>
 
-  <script src="./pitch-core.js?v=3.9.4"></script>
-  <script src="./judgement-core.js?v=3.9.4"></script>
-  <script src="./level-core.js?v=3.9.4"></script>
-  <script src="./a-prime.js?v=3.9.4"></script>
-  <script src="./app.js?v=3.9.4" defer></script>
-  <script src="./history.js?v=3.9.4" defer></script>
-  <script src="./history-share.js?v=3.9.4" defer></script>
-  <script src="./vocal-scope-patch.js?v=3.9.4" defer></script>
-  <script src="./reference-tone.js?v=3.9.4" defer></script>
-  <script src="./phrase-practice.js?v=3.9.4" defer></script>
-  <script src="./recording.js?v=3.9.4" defer></script>
-  <script src="./judgement-practice.js?v=3.9.4" defer></script>
+  <script src="./pitch-core.js?v=3.10.0"></script>
+  <script src="./judgement-core.js?v=3.10.0"></script>
+  <script src="./level-core.js?v=3.10.0"></script>
+  <script src="./a-prime.js?v=3.10.0"></script>
+  <script src="./v3e.js?v=3.10.0"></script>
+  <script src="./app.js?v=3.10.0" defer></script>
+  <script src="./history.js?v=3.10.0" defer></script>
+  <script src="./history-share.js?v=3.10.0" defer></script>
+  <script src="./vocal-scope-patch.js?v=3.10.0" defer></script>
+  <script src="./reference-tone.js?v=3.10.0" defer></script>
+  <script src="./phrase-practice.js?v=3.10.0" defer></script>
+  <script src="./recording.js?v=3.10.0" defer></script>
+  <script src="./judgement-practice.js?v=3.10.0" defer></script>
 </body>
 </html>

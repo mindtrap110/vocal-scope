@@ -12,6 +12,7 @@ async function fixture(seed={},options={}){
   });
   const w=dom.window,$=id=>w.document.getElementById(id);
   w.TextEncoder=TextEncoder;
+  if(options.indexedDB)w.indexedDB=options.indexedDB;
   for(const [key,value] of Object.entries(seed))w.localStorage.setItem(key,value);
   const canvas=new Proxy({},{get:(_,key)=>key==='measureText'?text=>({width:text.length*6}):()=>{}});
   w.HTMLCanvasElement.prototype.getContext=()=>canvas;
@@ -48,7 +49,11 @@ async function fixture(seed={},options={}){
     get currentTime(){return (now-this.started)/1000;}
     resume(){audioEvents.push({type:'resume'});this.state='running';return Promise.resolve();}close(){this.state='closed';return Promise.resolve();}
     createGain(){return new Node();}
-    createOscillator(){const osc=new Node();osc.start=when=>audioEvents.push({type:'toneStart',when,hz:osc.frequency.value,context:this});osc.stop=when=>audioEvents.push({type:'toneStop',when,context:this});return osc;}
+    createOscillator(){const osc=new Node();osc.start=when=>audioEvents.push({type:'toneStart',when,hz:osc.frequency.value,context:this});osc.stop=when=>{
+      audioEvents.push({type:'toneStop',when,context:this});
+      w.clearTimeout(osc.endTimer);
+      osc.endTimer=w.setTimeout(()=>osc.onended?.(),Math.round(1000*(when-this.currentTime))||0);
+    };return osc;}
     createMediaStreamSource(){const input=new Node();input.connect=destination=>audioEvents.push({type:'inputConnect',analyser:typeof destination.getFloatTimeDomainData==='function'});return input;}
     createAnalyser(){const context=this;return{fftSize:4096,getFloatTimeDomainData(samples){
       const end=Math.round(context.currentTime*context.sampleRate);
@@ -92,7 +97,7 @@ async function fixture(seed={},options={}){
     removeAttribute(name){delete this[name];}
   };
   w.navigator.mediaDevices={getUserMedia:async constraints=>{
-    audioEvents.push({type:'mic',constraints});
+    audioEvents.push({type:'mic',at:now,constraints});
     const track={readyState:'live',getSettings:()=>options.micSettings||{echoCancellation:false,noiseSuppression:false,autoGainControl:false},stop(){}};
     return {getAudioTracks:()=>[track],getTracks:()=>[track]};
   }};
@@ -105,7 +110,7 @@ async function fixture(seed={},options={}){
     }
     terminate(){this.onmessage=null;}
   };
-  for(const file of ['pitch-core.js','judgement-core.js','level-core.js','a-prime.js','app.js','history.js','history-share.js','vocal-scope-patch.js','reference-tone.js','phrase-practice.js','recording.js','judgement-practice.js']){
+  for(const file of ['pitch-core.js','judgement-core.js','level-core.js','a-prime.js','v3e.js','app.js','history.js','history-share.js','vocal-scope-patch.js','reference-tone.js','phrase-practice.js','recording.js','judgement-practice.js']){
     vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),dom.getInternalVMContext(),{filename:file});
   }
   await new Promise(resolve=>w.document.addEventListener('DOMContentLoaded',resolve,{once:true}));await flush();

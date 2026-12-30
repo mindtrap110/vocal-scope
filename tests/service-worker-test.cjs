@@ -38,11 +38,11 @@ async function request(url,mode='same-origin'){
 }
 (async()=>{
   await lifecycle('install');assert.equal(waiting,true);
-  cacheName=(await caches.keys())[0];assert.ok(cacheName.includes('aprime'));
+  cacheName=(await caches.keys())[0];assert.ok(cacheName.includes('v3e'));
   stores.set('vocal-scope-old',new Map());await lifecycle('activate');
   assert.equal(claimed,true);assert.deepEqual(await caches.keys(),[cacheName]);
   const urls=[...html.matchAll(/(?:src|href)="(\.\/[^"?]+\.(?:js|css)\?v=[^"]+)"/g)].map(match=>match[1]);
-  assert.equal(urls.length,14);
+  assert.equal(urls.length,15);
   for(const url of urls){
     assert.equal(new URL(url,base).search,`?v=${version}`);
     assert.ok(await caches.match(url),`Missing versioned offline asset ${url}`);

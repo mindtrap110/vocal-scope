@@ -23,13 +23,200 @@
   let levelSettings = { targetDb: null, toleranceDb: 4 }, liveLevelDb = null;
   const runtime = { context: null, stage: 'initial', onset: null, timer: null, startedAt: null, token: 0, preparing: false, take: null, replay: null, prepared: null };
   const clips = new Map();
+  // The order is private until the live judgement has been committed.
+  const V3E_TONE_MS=2000;
+  const E=window.VocalV3e, v3e=()=>protocol==='v3e';
+  const newTrial=()=>({firstTakes:0,secondTakes:0});
+  let reviewMedia=null, savingTake=false;
+  function eStep(step){
+    day.step=step;
+    if(!persist())throw new Error('진행을 저장하지 못했습니다.');
+    render();
+  }
+  function restoreE(){
+    const date=localStorage.getItem(E.selectedKey)||$('judgementDate').value||localDate();
+    $('judgementDate').value=date;
+    day=E.load(date);
+    reviewMedia=null;
+    clearAnswer();$('v3eDirection').value='';$('v3eConfidence').value='';
+    if(!day)return;
+    $('judgementTargets').value=day.rounds.map(r=>r.targetNote).join(' ');
+    if(['referencePlaying','initialReady'].includes(day.step))day.step='referenceReady';
+    if(day.step==='secondTone')day.step='secondReady';
+    if(day.step==='reviewPlaying')day.step='reviewReady';
+    if(day.step==='capturing'&&day.captureStart==null){
+      day.step=day.captureStage==='second'?'secondReady':'referenceReady';
+    }
+    if(day.step==='capturing'){
+      const rec=H().readSessions().find(s=>s.training?.protocol==='v3e'&&s.training.dayId===date&&
+        s.training.trial===day.cursor+1&&s.createdAt===day.captureStart);
+      if(rec&&rec.assessment.status==='ok'){
+        savingTake=true;
+        E.get(rec.id).then(clip=>finishE(rec,day.captureStage,clip,!!clip)).catch(e=>{savingTake=false;error(e.message);render();});
+        return;
+      }
+      failedE(rec,day.captureStage,false);
+    }
+    persist();
+  }
+  function resultE(){
+    day.results[day.cursor]=day.row;
+    eStep('eResult');
+  }
+  function failedE(rec,stage,auto){
+    if(rec)H().updateTraining(rec.id,{stage:'discarded'});
+    if(stage==='initial'){
+      day.initialSessionId=null;
+      eStep('firstFailed');
+    }else if(day.row.secondTakes>=2){
+      day.row.secondError=null;day.row.secondLevel=null;
+      resultE();
+    }else{
+      eStep('secondFailed');
+      if(auto&&!document.hidden&&enabled)startETake('second').catch(e=>error(e.message));
+    }
+  }
+  async function finishE(rec,stage,clip,complete){
+    const row=day.row;
+    savingTake=true;
+    try{
+      if(!rec||!complete||rec.assessment.status!=='ok'||!clip){
+        failedE(rec,stage,complete||!document.hidden&&enabled&&!!rec);
+        return;
+      }
+      await E.put(rec.id,clip);
+      if(stage==='initial'){
+        day.initialSessionId=rec.id;
+        Object.assign(row,{firstId:rec.id,start:rec.createdAt,end:rec.endedAt,
+          firstError:rec.assessment.medianCents,firstLevel:rec.levelDb,mic:rec.training.micSettings});
+        clearAnswer();
+        eStep('live');
+      }else{
+        Object.assign(row,{secondId:rec.id,secondError:rec.assessment.medianCents,secondLevel:rec.levelDb});
+        resultE();
+      }
+    }catch(e){
+      error('녹음을 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 저장해 주세요.');
+      runtime.unsaved=()=>finishE(rec,stage,clip,complete);
+    }finally{savingTake=false;queueMicrotask(render);}
+  }
+  function prepareE(){
+    const id=day.row.firstId;
+    if(reviewMedia?.id===id&&reviewMedia.gain===aPrimeReplayGain)return reviewMedia;
+    const media={id,gain:aPrimeReplayGain};
+    reviewMedia=media;
+    const midi=round().targetMidi, silentVoice=day.order[day.cursor]==='reference';
+    E.get(id).then(clip=>{
+      if(!clip)throw new Error('저장된 녹음을 찾지 못했습니다.');
+      return T().prepareTrainingRecording(midi,clip,{voiceGain:media.gain,silentVoice});
+    }).then(data=>{media.data=data;}).catch(e=>{media.error=e.message;})
+      .finally(()=>{if(window.document&&reviewMedia===media&&v3e())render();});
+    return media;
+  }
+  async function playReview(){
+    const row=day.row,media=prepareE();
+    if(!media.data)return;
+    const token=++runtime.token;
+    eStep('reviewPlaying');
+    try{
+      const audio=await T().playTrainingWithRecording(media.data,{offset:row.offset||0,progress:seconds=>{
+        if(token===runtime.token&&seconds>0){row.offset=seconds;persist();}
+      }});
+      const complete=await audio.ended;
+      if(token!==runtime.token)return;
+      if(!complete)throw new Error('재생이 중단되었습니다.');
+      row.reviewEnd=Date.now();
+      $('v3eDirection').value='';$('v3eConfidence').value='';
+      eStep('reviewAnswer');
+    }catch(e){if(token===runtime.token){eStep('reviewReady');error(e.message);}}
+  }
+  async function startETake(stage){
+    const token=++runtime.token, second=stage==='second';
+    eStep(second?'secondTone':'referencePlaying');
+    try{
+      await T().playTraining(round().targetMidi,V3E_TONE_MS,()=>{
+        if(token!==runtime.token)return;
+        if(second)day.row.toneEnd=Date.now();
+        capture(stage);
+      });
+    }catch(e){if(token===runtime.token){eStep(second?'secondReady':'referenceReady');error(e.message);}}
+  }
+  function handleE(){
+    if(savingTake)return;
+    if(runtime.unsaved){const retry=runtime.unsaved;runtime.unsaved=null;return retry();}
+    if(!day)configure();
+    const row=day.row;
+    switch(day.step){
+      case 'firstFailed':case 'referenceReady':return startETake('initial');
+      case 'capturing':return V().stopMeasurement('user');
+      case 'live':{
+        const live=answer();
+        if(!C.validJudgement(live)||!prepareE().data)return;
+        if(!H().updateTraining(row.firstId,{judgement:live,realtimeJudgement:live}))return error('판단을 저장하지 못했습니다.');
+        row.live=live;row.confirmed=Date.now();
+        return playReview();
+      }
+      case 'reviewReady':return playReview();
+      case 'reviewAnswer':{
+        if(day.order[day.cursor]==='playback'){
+          const direction=$('v3eDirection').value,confidence=Number($('v3eConfidence').value);
+          if(!['high','low'].includes(direction)||![1,2,3].includes(confidence))return;
+          const playback={direction,confidence};
+          if(!H().updateTraining(row.firstId,{playbackJudgement:playback}))return error('판단을 저장하지 못했습니다.');
+          row.playback=playback;
+        }
+        row.reviewConfirmed=Date.now();
+        return startETake('second');
+      }
+      case 'secondReady':case 'secondFailed':return startETake('second');
+      case 'eResult':
+        reviewMedia=null;day.row=newTrial();clearAnswer();return advance();
+    }
+  }
+  function renderE(){
+    const step=day?.step||'referenceReady',row=day?.row;
+    const b=$('measureBtn'),busy=audioBusy()||savingTake;
+    const second=step==='capturing'&&day.captureStage==='second';
+    const revealed=['reviewReady','reviewPlaying','reviewAnswer'].includes(step);
+    const playback=revealed&&day.order[day.cursor]==='playback';
+    const judging=step==='reviewAnswer'&&playback;
+    const media=['live','reviewReady'].includes(step)?prepareE():null;
+    const failed=['firstFailed','secondFailed'].includes(step)||step==='secondTone'&&row.secondTakes===1;
+    show('judgementOrderHelp',false);show('judgementCorrectionRules',false);
+    show('judgementFeedbackField',false);show('judgementSetup',!day);
+    show('judgementDateField',true);$('judgementDate').disabled=busy||!!runtime.unsaved;
+    $('judgementProtocol').disabled=busy||!!runtime.unsaved;
+    $('trainingEnabledToggle').disabled=busy||!!runtime.unsaved;
+    $('judgementBlockOrder').textContent='v3e · 1블록 12회';
+    $('judgementBadge').textContent=!day?'설정':step==='done'?'완료':'v3e · '+(day.cursor+1)+'/12';
+    $('judgementSetupHint').textContent='기준음을 듣고 3초 동안 불러 주세요.';
+    for(const id of ['judgementLabel','judgementPitchLock','judgementCorrectionLive','judgementTarget','judgementProgress','judgementCountdown'])show(id,false);
+    show('judgementAnswerForm',step==='live');
+    show('v3ePanel',revealed);show('v3eReviewFields',judging);
+    $('v3eCondition').textContent=revealed?(playback?'재생 조건':'기준음 조건'):'';
+    show('judgementResult',step==='eResult');
+    $('judgementResult').textContent=step==='eResult'?'1차 '+cents(row.firstError)+' → 2차 '+(row.secondId?cents(row.secondError):'측정 실패'):'';
+    const labels={referenceReady:'기준음 듣기',referencePlaying:'기준음 재생 중',initialReady:'1차 부르기',capturing:'녹음 정지',
+      live:'실시간 판단 확정',reviewReady:'이어서 듣기',reviewAnswer:playback?'재생 판단 확정':'다음',
+      secondReady:'기준음 듣기',firstFailed:'기준음 듣기',secondFailed:'기준음 듣기',eResult:'다음 회차',done:'12회 완료'};
+    const prompts={initialReady:'3초 동안 불러 주세요.',live:'실시간 판단',reviewPlaying:'듣는 중…',
+      secondTone:'기준음 재생 중',capturing:second?'마지막 판단을 고치는 쪽으로 다시 부르기 (맞음이었으면 같은 높이로)':'3초 동안 불러 주세요.'};
+    $('judgementInstruction').textContent=failed?'다시 불러 주세요':media?.error||prompts[step]||'';
+    b.textContent=runtime.unsaved?'다시 저장':labels[step]||'';
+    b.classList.toggle('hidden',['reviewPlaying','secondTone'].includes(step));
+    b.disabled=!runtime.unsaved&&(savingTake||runtime.preparing||step==='done'||step==='referencePlaying'||
+      !!media&&!media.data||step==='live'&&!C.validJudgement(answer())||
+      judging&&(!$('v3eDirection').value||!$('v3eConfidence').value));
+    const ready=E.load($('trainingExportDate').value)?.step==='done';
+    $('v3eCsvBtn').disabled=$('v3eWavBtn').disabled=$('trainingExportBtn').disabled=busy||!ready;
+  }
   const aPrime = () => protocol === A.PROTOCOL;
-  const dayKey = () => aPrime() ? APRIME_KEY : KEY;
+  const dayKey = () => v3e()?E.key(day.dayId):aPrime() ? APRIME_KEY : KEY;
   const round = () => day?.rounds?.[day.cursor];
   const current = () => H().readSessions().find(s => s.id === day?.pendingId);
   const active = () => enabled && !!day && day.step !== 'done';
   const pitchHidden = () => active() && day.step !== 'screenCorrection';
-  const audioBusy = () => runtime.preparing || !!runtime.replay || V().state.measuring || day?.step === 'referencePlaying';
+  const audioBusy = () => savingTake||['reviewPlaying','secondTone'].includes(day?.step)||runtime.preparing || !!runtime.replay || V().state.measuring || day?.step === 'referencePlaying';
   const show = (id, yes) => $(id)?.classList.toggle('hidden', !yes);
   const cents = n => Number.isFinite(n) ? `${n < 0 ? '−' : '+'}${Math.abs(n).toFixed(1)}¢` : '유효 결과 없음';
   function error(text = '') { $('judgementActionError').textContent = text; }
@@ -53,7 +240,7 @@
     day.correctionIndex=index;persist();return capture('correction');
   }
   function updateLevelMeter() {
-    const visible=active()&&day.step==='capturing'&&['initial','retry'].includes(runtime.stage);
+    const visible=active()&&day.step==='capturing'&&['initial','retry','second'].includes(runtime.stage);
     show('judgementLevelMeter',visible);
     const {targetDb,toleranceDb}=levelSettings,hasTarget=Number.isFinite(targetDb);
     const min=Math.min(-80,hasTarget?targetDb-toleranceDb-8:-80);
@@ -100,6 +287,11 @@
     $('trainingExportDate').value = $('judgementDate').value;
   }
   function changeDate() {
+    if(v3e()){
+      const input=$('judgementDate');
+      if(audioBusy()||!C.validDate(input.value)){input.value=day?.dayId||localStorage.getItem(E.selectedKey)||localDate();return;}
+      localStorage.setItem(E.selectedKey,input.value);error();restoreE();updateOrder();V().clearDisplayedPitch();render();return;
+    }
     if(!aPrime()){updateOrder();if(day?.step==='done')render();return;}
     const input=$('judgementDate'), date=input.value;
     if(date===aPrimeDate)return;
@@ -130,11 +322,16 @@
     const date = $('judgementDate').value;
     const rounds = C.buildRounds(date, C.parseNotes($('judgementTargets').value));
     day = { dayId: date, protocol, correctionIndex:null, rounds, cursor: 0, feedbackLevel: aPrime()?0:Number($('judgementFeedback').value), step: 'referenceReady', pendingId: null, initialSessionId: null };
+    if(v3e()){
+      Object.assign(day,{order:E.shuffle(),results:[],row:newTrial(),feedbackLevel:0});
+      localStorage.setItem(E.selectedKey,date);
+    }
     leaveOtherPractice();
-    persist();
+    if(!persist()&&v3e()){day=null;throw new Error('진행을 저장하지 못했습니다.');}
   }
   function context(stage) {
     const training=C.training(day, round(), stage, stage === 'initial' ? null : day.initialSessionId);
+    if(v3e())return {...training,protocol,condition:day.order[day.cursor]};
     if(!aPrime())return training;
     return {...training,protocol,...(stage==='initial'?{
       realtimeJudgement:null,playbackJudgement:null,preRevealPlays:0,postRevealPlays:0,screenCorrectionUsed:false,
@@ -143,7 +340,7 @@
   function changeProtocol() {
     const select=$('judgementProtocol');
     if(audioBusy()){select.value=protocol;return;}
-    const next=select.value===A.PROTOCOL?A.PROTOCOL:'v3a';
+    const next=select.value;
     if(next===protocol)return;
     interrupt();
     protocol=next;
@@ -165,7 +362,8 @@
   async function capture(stage) {
     clearTimer(); T().stop(); error(); clearAnswer();
     disposeTake();
-    const recordVoice=aPrime()&&stage==='initial';
+    const recordVoice=v3e()||aPrime()&&stage==='initial';
+    if(v3e()){day.captureStage=stage;day.captureStart=null;}
     if(recordVoice){runtime.prepared=null;setAPrimeAnswers();runtime.take=A.createCapture();$('judgementCountdown').textContent='마이크 연결 중…';}
     liveLevelDb=null;
     runtime.stage=stage; runtime.onset=null; runtime.startedAt=null; runtime.context=context(stage); runtime.preparing=true; day.pendingId=null;
@@ -190,7 +388,8 @@
         else if(now-runtime.startedAt>=8000)V().stopMeasurement('training-no-voice');
       },60);
       render();
-    } catch(e) {clearTimer();T().stop();disposeTake();runtime.context=null;if(stage==='correction')day.pendingId=day.initialSessionId;day.step=stage==='correction'?initialResultStep():stage==='retry'?'retryReady':'initialReady';persist();render();error(e.message);}
+    } catch(e) {clearTimer();T().stop();disposeTake();runtime.context=null;
+      if(v3e()){eStep(stage==='second'?'secondReady':'referenceReady');return error(e.message);}if(stage==='correction')day.pendingId=day.initialSessionId;day.step=stage==='correction'?initialResultStep():stage==='retry'?'retryReady':'initialReady';persist();render();error(e.message);}
     finally {runtime.preparing=false;render();}
   }
   function onSaved(e) {
@@ -201,6 +400,7 @@
     if(!runtime.context){queueMicrotask(render);return;}
     clearTimer();T().stop();
     const rec=current(), stage=runtime.stage, take=runtime.take, clip=take?.clip; runtime.context=null;disposeTake();
+    if(v3e())return finishE(rec,stage,clip,e.detail.reason==='training-complete');
     if(!rec){day.step=stage==='retry'?'retryReady':stage==='correction'?initialResultStep():'initialReady';persist();queueMicrotask(render);return error('기록을 저장하지 못했습니다. 다시 녹음해 주세요.');}
     if(stage==='correction') {
       if(aPrime()&&!H().updateTraining(day.initialSessionId,{screenCorrectionUsed:true}))error('화면 교정 여부를 저장하지 못했습니다.');
@@ -410,6 +610,7 @@
       try {await V().startMeasurement();} finally {runtime.preparing=false;render();}
       return;
     }
+    if(v3e()){try{return await handleE();}catch(e){error(e.message);return;}}
     if(aPrime()&&day?.step==='done')return;
     if(!day||day.step==='done'){try{configure();}catch(e){error(e.message);return;} }
     switch(day.step){
@@ -437,6 +638,8 @@
     runtime.token++;clearTimer();T().stop();
     if(replay){if(replay.started)interruptedAPrimeReplay(replay);render();}
     if(V()?.state.measuring&&runtime.context){V().stopMeasurement('training-interrupted');return;}
+    if(v3e()&&day?.step==='reviewPlaying')eStep('reviewReady');
+    if(v3e()&&day?.step==='secondTone')eStep('secondReady');
     if(day?.step==='referencePlaying'){day.step='referenceReady';persist();render();}
   }
   function render(){
@@ -461,6 +664,10 @@
     $('judgementProtocol').disabled=audioBusy();
     $('judgementSetupHint').textContent=aPrime()?'기준음 → 3초 발성 → 실시간 판단 → 듣기(최대 2회) → 재생 판단 → 결과 순서로 진행합니다.':'아래의 기존 녹음 버튼으로 기준음 → ② → 판단 → 교정 → 재시도를 진행합니다.';
     const prepared=renderAPrime(step);
+    show('v3ePanel',false);show('v3eExports',enabled&&v3e());
+    show('measureBtn',true);show('judgementProgress',true);show('judgementCountdown',true);
+    $('trainingExportBtn').disabled=false;
+    if(enabled&&v3e())return renderE();
     if(!enabled){
       $('judgementBadge').textContent='일반 녹음';
       button.textContent=V().state.measuring?'측정 종료':'마이크로 측정 시작';button.disabled=runtime.preparing;
@@ -495,6 +702,7 @@
     if(step!=='capturing')$('judgementCountdown').textContent='';if(step!=='screenCorrection')$('judgementCorrectionLive').textContent='';
   }
   function restore(){
+    if(v3e())return restoreE();
     try{day=JSON.parse(localStorage.getItem(dayKey())||'null');}catch(_){day=null;}
     if(aPrime()){
       const input=$('judgementDate');
@@ -551,7 +759,7 @@
     ['judgementCorrectionThreshold','judgementCorrectionMaximum'].forEach(id=>$(id).addEventListener('change',saveCorrectionRules));
     try{const saved=JSON.parse(localStorage.getItem(LEVEL_KEY)||'null');if(saved&&Number.isFinite(saved.toleranceDb)&&saved.toleranceDb>=0&&(saved.targetDb===null||Number.isFinite(saved.targetDb)&&saved.targetDb>=-160&&saved.targetDb<=0))levelSettings={targetDb:saved.targetDb,toleranceDb:saved.toleranceDb};}catch(_){}
     $('judgementLevelTarget').value=levelSettings.targetDb??'';$('judgementLevelTolerance').value=String(levelSettings.toleranceDb);
-    try{if(localStorage.getItem(PROTOCOL_KEY)===A.PROTOCOL)protocol=A.PROTOCOL;}catch(_){}
+    try{const saved=localStorage.getItem(PROTOCOL_KEY);if([A.PROTOCOL,'v3e'].includes(saved))protocol=saved;}catch(_){}
     $('judgementProtocol').value=protocol;
     $('judgementDate').value=localDate();restore();
     try{const mode=JSON.parse(localStorage.getItem(MODE_KEY)||'null');enabled=mode?.enabled===true;normalTarget=Number.isFinite(mode?.normalTarget)?mode.normalTarget:null;}catch(_){enabled=false;}
@@ -560,6 +768,17 @@
     window.dispatchEvent(new CustomEvent('vs:training-mode-change',{detail:{enabled}}));
     $('trainingEnabledToggle').addEventListener('change',e=>setEnabled(e.target.checked));
     $('judgementDate').addEventListener('change',changeDate);
+    for(const id of ['v3eDirection','v3eConfidence'])$(id).addEventListener('change',render);
+    for(const id of ['v3eCsvBtn','v3eWavBtn'])$(id).addEventListener('click',()=>{
+      E.download($('trainingExportDate').value,id==='v3eWavBtn').catch(e=>{if(e.name!=='AbortError')error(e.message);});
+    });
+    window.addEventListener('vs:measurement-start',e=>{
+      if(!v3e()||!runtime.context)return;
+      day.captureStart=e.detail.startedAt;
+      if(runtime.stage==='second'){day.row.secondStart=day.captureStart;day.row.secondTakes++;}
+      else day.row.firstTakes++;
+      persist();
+    });
     $('judgementProtocol').addEventListener('change',changeProtocol);
     $('aPrimeReplayGain').addEventListener('change',changeAPrimeReplayGain);
     for(const prefix of ['aPrimeLive','aPrimePlayback'])for(const field of ['Direction','Size','Confidence'])$(prefix+field).addEventListener('change',render);
@@ -570,7 +789,7 @@
     $('trainingExportDate').addEventListener('change',render);
     ['judgementLevelTarget','judgementLevelTolerance'].forEach(id=>$(id).addEventListener('change',saveLevelSettings));
     $('judgementSetup').addEventListener('submit',e=>{e.preventDefault();handleButton();});
-    $('judgementAnswerForm').addEventListener('submit',e=>{e.preventDefault();if(C.validJudgement(answer()))submitAnswer();});
+    $('judgementAnswerForm').addEventListener('submit',e=>{e.preventDefault();if(v3e())return handleButton();if(C.validJudgement(answer()))submitAnswer();});
     ['judgementDirection','judgementSize','judgementConfidence'].forEach(id=>$(id).addEventListener('change',updateAnswer));
     $('judgementFeedback').addEventListener('change',()=>{if(day&&!aPrime()){day.feedbackLevel=Number($('judgementFeedback').value);persist();}});
     $('trainingExportBtn').addEventListener('click',()=>window.VocalHistoryShare.exportTrainingDay($('trainingExportDate').value));

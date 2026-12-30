@@ -23,7 +23,7 @@
   function dateLabel(ts){const d=new Date(ts),today=new Date();const date=d.toDateString()===today.toDateString()?'오늘':`${d.getMonth()+1}/${d.getDate()}`;return`${date} ${d.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false})}`;}
   function fullDate(ts){return new Date(ts).toLocaleString('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false});}
   function describe(s){if(s?.training)return window.VocalJudgementCore.label(s.training,s.targetMidi);if(s?.plan?.type==='phrase')return s.plan.label||'가사 구절';if(s?.plan?.type==='interval'){const a=note(s.plan.pattern?.[0]),b=note(s.plan.pattern?.[1]);return`${a.name} ↔ ${b.name}`;}if(Number.isFinite(s?.targetMidi)){const n=note(s.targetMidi);return`${n.name} · ${n.korean}`;}return'자유 측정';}
-  function isLocked(s){return s?.training?.protocol==='a-prime'?window.VocalAPrime.isBlind(s):s?.training?.stage==='initial'&&!s.training.judgement;}
+  function isLocked(s){if(s?.training?.protocol==="v3e")return window.VocalV3e.locked(s);return s?.training?.protocol==='a-prime'?window.VocalAPrime.isBlind(s):s?.training?.stage==='initial'&&!s.training.judgement;}
   function hideFeedback(s){return isLocked(s)||(Number.isInteger(s?.training?.trial)&&!window.VocalJudgementCore.shouldShowFeedback(s.training.feedbackLevel,s.training.trial));}
   function windowScore(s){if(s?.assessment)return s.assessment;return window.VocalJudgementCore?.windowMedian(s?.points||[],s?.targetMidi);}
   function getTechnique(s){if(s?.technique?.analysisVersion===3&&Array.isArray(s.technique.utterances))return s.technique;return P().analyzeTechnique(s?.points||[],{targetMidi:s?.targetMidi,plan:s?.plan,gapMs:PHRASE_GAP_MS,captureIntervalMs:CAPTURE_INTERVAL_MS});}
